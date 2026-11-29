@@ -46,7 +46,7 @@ func Discover(table map[int32]procs.ProcInfo, adapters []Adapter, static []Stati
 	byEP := map[string]Discovered{}
 	for _, info := range table {
 		for _, a := range adapters {
-			if ep, ok := a.Detect(info.Cmdline); ok {
+			if ep, ok := a.Detect(info); ok {
 				ep = normalizeEndpoint(ep)
 				// Keep the entry with a real PID; on a scan-vs-scan
 				// collision, deterministically keep the smaller PID.

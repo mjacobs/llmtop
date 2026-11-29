@@ -47,8 +47,9 @@ type HostConfig struct {
 	// order, by device index. nil (key absent) means all GPUs in device
 	// order; an empty list hides them all. Display-only: collection and
 	// the agent's wire snapshots are unaffected.
-	GPUs         []int         `toml:"gpus"`
-	LLMEndpoints []LLMEndpoint `toml:"llm_endpoints"`
+	GPUs             []int         `toml:"gpus"`
+	ModelExecutables []string      `toml:"model_executables"`
+	LLMEndpoints     []LLMEndpoint `toml:"llm_endpoints"`
 }
 
 type AgentConfig struct {
@@ -255,6 +256,14 @@ func validate(cfg Config) error {
 		}
 		if !h.Local && len(h.LLMEndpoints) > 0 {
 			return fmt.Errorf("host %q: llm_endpoints only apply to local hosts — declare them in that host's agent config", h.Name)
+		}
+		if !h.Local && len(h.ModelExecutables) > 0 {
+			return fmt.Errorf("host %q: declare model_executables in the local host entry of its agent config", h.Name)
+		}
+		for _, name := range h.ModelExecutables {
+			if strings.TrimSpace(name) == "" || name == "." || name == ".." || filepath.Base(name) != name {
+				return fmt.Errorf("host %q: model_executables requires executable basenames, got %q", h.Name, name)
+			}
 		}
 		for _, e := range h.LLMEndpoints {
 			if !validKind(e.Kind) {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 const workerProps = `{"default_generation_settings":{"params":{},"n_ctx":262144},"model_alias":"qwen36-35b-mtp","model_path":"/tmp/llama-router/models.d/qwen36-35b-mtp.gguf","total_slots":1,"build_info":"b9704-10786217e"}`
@@ -221,10 +222,10 @@ func TestFetchUnreachable(t *testing.T) {
 
 func TestDetectDelegatesToCmdlineParser(t *testing.T) {
 	a := NewLlamaCpp()
-	if ep, ok := a.Detect([]string{"/usr/bin/llama-server", "--port", "9"}); !ok || ep != "http://127.0.0.1:9" {
+	if ep, ok := a.Detect(procs.ProcInfo{Cmdline: []string{"/usr/bin/llama-server", "--port", "9"}}); !ok || ep != "http://127.0.0.1:9" {
 		t.Fatalf("Detect = %q %v", ep, ok)
 	}
-	if _, ok := a.Detect([]string{"chrome"}); ok {
+	if _, ok := a.Detect(procs.ProcInfo{Cmdline: []string{"chrome"}}); ok {
 		t.Fatal("chrome must not detect")
 	}
 }
@@ -278,7 +279,7 @@ func registerSleepIdle(t *testing.T, a *LlamaCpp, srv *httptest.Server) {
 	if !ok {
 		t.Fatalf("unexpected test server URL %q", srv.URL)
 	}
-	ep, ok := a.Detect([]string{"llama-server", "--host", host, "--port", port, "--sleep-idle-seconds", "1800"})
+	ep, ok := a.Detect(procs.ProcInfo{Cmdline: []string{"llama-server", "--host", host, "--port", port, "--sleep-idle-seconds", "1800"}})
 	if !ok || ep != srv.URL {
 		t.Fatalf("Detect = %q %v, want %q", ep, ok, srv.URL)
 	}
@@ -685,7 +686,7 @@ func TestDetectClearsStateWhenSleepIdleRemoved(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected test server URL %q", srv.URL)
 	}
-	if ep, ok := a.Detect([]string{"llama-server", "--host", host, "--port", port}); !ok || ep != srv.URL {
+	if ep, ok := a.Detect(procs.ProcInfo{Cmdline: []string{"llama-server", "--host", host, "--port", port}}); !ok || ep != srv.URL {
 		t.Fatalf("Detect = %q %v, want %q", ep, ok, srv.URL)
 	}
 

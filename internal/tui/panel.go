@@ -221,6 +221,8 @@ func metricsOffHint(srv *model.LLMServer) string {
 		return "metrics disabled — start vllm without --disable-log-stats"
 	case "strata":
 		return "metrics unavailable — check Strata's /metrics endpoint"
+	case "audio.cpp", "openai":
+		return "model list only"
 	case "ninfer":
 		var parts []string
 		if srv.CtxSize > 0 {

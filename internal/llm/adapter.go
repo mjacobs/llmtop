@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 // Adapter integrates one LLM serving engine. Fetch never returns an error:
@@ -11,7 +12,7 @@ import (
 // instead of the tick.
 type Adapter interface {
 	Kind() string
-	Detect(cmdline []string) (endpoint string, ok bool)
+	Detect(info procs.ProcInfo) (endpoint string, ok bool)
 	Fetch(ctx context.Context, endpoint string, hint FetchHint) model.LLMServer
 }
 
@@ -36,8 +37,8 @@ func Kinds() []string {
 	return out
 }
 
-func Adapters() []Adapter {
-	return []Adapter{NewLlamaCpp(), NewVLLM(), NewNInfer(), NewStrata()}
+func Adapters(executables ...string) []Adapter {
+	return []Adapter{NewLlamaCpp(), NewVLLM(), NewNInfer(), NewStrata(), newModelList("audio.cpp", []string{"audiocpp_server"}), newModelList("openai", executables)}
 }
 
 // FetchHint carries collector-side observations the adapter cannot see from

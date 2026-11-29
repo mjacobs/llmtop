@@ -382,6 +382,8 @@ func compactMetricsHint(srv *model.LLMServer) string {
 		return "(stats off)"
 	case "strata":
 		return "(metrics unavailable)"
+	case "audio.cpp", "openai":
+		return "(models only)"
 	case "ninfer":
 		var parts []string
 		if srv.CtxSize > 0 {

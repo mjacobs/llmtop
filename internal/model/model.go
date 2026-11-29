@@ -62,7 +62,7 @@ const (
 )
 
 type LLMServer struct {
-	Kind     string `json:"kind"`     // adapter name: "llama.cpp" | "vllm" | "ninfer" | "strata"
+	Kind     string `json:"kind"`     // adapter name (see llm.Kinds)
 	Endpoint string `json:"endpoint"` // http://host:port
 	PID      int32  `json:"pid,omitempty"`
 	// GPUs lists the indices of the GPUs held by the server's process tree —

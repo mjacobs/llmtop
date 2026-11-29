@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 const ninferKind = "ninfer"
@@ -50,7 +51,8 @@ func NewNInfer() *NInfer {
 
 func (a *NInfer) Kind() string { return ninferKind }
 
-func (a *NInfer) Detect(cmdline []string) (string, bool) {
+func (a *NInfer) Detect(info procs.ProcInfo) (string, bool) {
+	cmdline := info.Cmdline
 	ep, ok := NInferEndpointFromCmdline(cmdline)
 	if !ok {
 		return ep, ok

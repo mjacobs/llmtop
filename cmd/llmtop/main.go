@@ -262,9 +262,11 @@ func agentConfig(args []string, getenv func(string) string) (config.Config, erro
 }
 
 func runAgent(cfg config.Config) error {
+	var executables []string
 	var static []llm.StaticEndpoint
 	for _, h := range cfg.Hosts {
 		if h.Local {
+			executables = append(executables, h.ModelExecutables...)
 			for _, e := range h.LLMEndpoints {
 				static = append(static, llm.StaticEndpoint{URL: e.URL, Kind: e.Kind, APIKey: e.APIKey, SleepIdle: e.SleepIdle})
 			}
@@ -272,7 +274,7 @@ func runAgent(cfg config.Config) error {
 	}
 	name, _ := os.Hostname()
 	col := collector.New(name, gpu.NewNVML(), procs.NewProcFS(),
-		llm.Adapters(), static, versionString())
+		llm.Adapters(executables...), static, versionString())
 	// A host without a working NVIDIA driver still has processes and LLM
 	// servers worth reporting, and exiting here would make a service
 	// manager restart-loop the agent. Keep serving; each snapshot carries

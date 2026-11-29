@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 const vllmModelsJSON = `{"object":"list","data":[{"id":"qwen-demo","object":"model","max_model_len":8192}]}`
@@ -78,7 +79,7 @@ func TestVLLMDetectStoresCmdlineFallbacks(t *testing.T) {
 		"--served-model-name", "qwen-demo",
 		"--host", "0.0.0.0", "--port", "18000",
 		"--max-model-len", "8192", "--max-num-seqs", "16"}
-	ep, ok := a.Detect(argv)
+	ep, ok := a.Detect(procs.ProcInfo{Cmdline: argv})
 	if !ok || ep != "http://127.0.0.1:18000" {
 		t.Fatalf("Detect = (%q, %v)", ep, ok)
 	}
@@ -87,7 +88,7 @@ func TestVLLMDetectStoresCmdlineFallbacks(t *testing.T) {
 		t.Fatalf("cmdline meta not stored: %+v", s)
 	}
 	// Restarted without the flags: stale slots/ctx must not survive.
-	a.Detect([]string{"vllm", "serve", "m", "--host", "0.0.0.0", "--port", "18000"})
+	a.Detect(procs.ProcInfo{Cmdline: []string{"vllm", "serve", "m", "--host", "0.0.0.0", "--port", "18000"}})
 	s = a.Fetch(context.Background(), ep, FetchHint{})
 	if s.SlotsTotal != 0 || s.CtxSize != 0 {
 		t.Fatalf("stale cmdline meta survived restart: %+v", s)
@@ -144,7 +145,7 @@ func TestVLLMPoolingInputThroughput(t *testing.T) {
 	a := NewVLLM()
 	base := time.Unix(4000, 0)
 	a.Now = func() time.Time { return base }
-	ep, ok := a.Detect([]string{"vllm", "serve", "reranker", "--host", host, "--port", port, "--runner=pooling"})
+	ep, ok := a.Detect(procs.ProcInfo{Cmdline: []string{"vllm", "serve", "reranker", "--host", host, "--port", port, "--runner=pooling"}})
 	if !ok {
 		t.Fatal("pooling process not detected")
 	}
@@ -160,7 +161,7 @@ func TestVLLMPoolingInputThroughput(t *testing.T) {
 		t.Fatalf("pooling throughput = %+v", s)
 	}
 	// A generation server replacing the pooling process must not inherit its role.
-	a.Detect([]string{"vllm", "serve", "text-model", "--host", host, "--port", port})
+	a.Detect(procs.ProcInfo{Cmdline: []string{"vllm", "serve", "text-model", "--host", host, "--port", port}})
 	if s := a.Fetch(t.Context(), ep, FetchHint{}); s.Role != "" {
 		t.Fatalf("stale pooling role survived replacement: %+v", s)
 	}
@@ -287,7 +288,7 @@ func TestVLLMAPIKeyNeverReachesTelemetry(t *testing.T) {
 	}
 
 	a := NewVLLM()
-	ep, ok := a.Detect([]string{"vllm", "serve", "--api-key", key, "--host", host, "--port", port})
+	ep, ok := a.Detect(procs.ProcInfo{Cmdline: []string{"vllm", "serve", "--api-key", key, "--host", host, "--port", port}})
 	if !ok {
 		t.Fatalf("Detect(%q:%q) failed", host, port)
 	}

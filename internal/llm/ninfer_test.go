@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 const ninferModelsJSON = `{"data":[{"created":1789114908,"id":"qwen-demo","max_model_len":240000,"object":"model","owned_by":"ninfer"}],"object":"list"}`
@@ -38,7 +39,7 @@ func TestNInferDetectStoresCmdlineFallbacks(t *testing.T) {
 		"--model-id", "qwen-demo", "--host", "0.0.0.0", "--port", "18002",
 		"--max-context", "240000", "--kv-capacity", "240000", "--max-concurrency", "2",
 		"--spec", "mtp", "--draft-tokens", "3", "--lm-head-draft", "--preserve-thinking"}
-	ep, ok := a.Detect(argv)
+	ep, ok := a.Detect(procs.ProcInfo{Cmdline: argv})
 	if !ok || ep != "http://127.0.0.1:18002" {
 		t.Fatalf("Detect = (%q, %v)", ep, ok)
 	}
@@ -48,7 +49,7 @@ func TestNInferDetectStoresCmdlineFallbacks(t *testing.T) {
 	}
 	// Restarted without the flags: stale slots/ctx must not survive, and the
 	// model falls back to the container basename.
-	a.Detect([]string{"ninfer-serve", "/data/models/qwen3_8_27b_nvfp4.ninfer", "--host", "0.0.0.0", "--port", "18002"})
+	a.Detect(procs.ProcInfo{Cmdline: []string{"ninfer-serve", "/data/models/qwen3_8_27b_nvfp4.ninfer", "--host", "0.0.0.0", "--port", "18002"}})
 	s = a.Fetch(context.Background(), ep, FetchHint{})
 	if s.SlotsTotal != 0 || s.CtxSize != 0 || s.Model != "qwen3_8_27b_nvfp4" {
 		t.Fatalf("stale cmdline meta survived restart: %+v", s)

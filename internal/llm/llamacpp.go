@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 const llamaKind = "llama.cpp"
@@ -66,7 +67,8 @@ func NewLlamaCpp() *LlamaCpp {
 
 func (a *LlamaCpp) Kind() string { return llamaKind }
 
-func (a *LlamaCpp) Detect(cmdline []string) (string, bool) {
+func (a *LlamaCpp) Detect(info procs.ProcInfo) (string, bool) {
+	cmdline := info.Cmdline
 	ep, ok := EndpointFromCmdline(cmdline)
 	if !ok {
 		return ep, ok

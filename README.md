@@ -24,7 +24,7 @@ remote GPU boxes in the same window.
 - **NVIDIA GPUs** with the proprietary driver installed (`libnvidia-ml.so.1`,
   i.e. NVML). No AMD, Intel, or Apple GPU support.
 - Runs as an unprivileged user; no root needed.
-- **llama.cpp `llama-server`, vLLM (`vllm serve`), NInfer (`ninfer-serve`) and
+- **llama.cpp `llama-server`, vLLM (`vllm serve`), NInfer (`ninfer-serve`), audio.cpp (`audiocpp_server`) and
   Strata (`python …/serve/server.py --engine strata`)**
   are supported. The GPU-usage breakdown also counts SGLang and Ollama processes
   as "LLM". llama.cpp and vLLM provide throughput, KV-cache and slot details;
@@ -64,7 +64,7 @@ on a machine with no GPU.
 ## Quick start
 
 ```bash
-llmtop                        # monitor this machine: auto-detected GPUs + llama.cpp/vLLM/NInfer/Strata servers
+llmtop                        # monitor this machine: auto-detected GPUs and local inference servers
 llmtop --connect host:9832    # also watch one remote llmtop agent, ad hoc
 llmtop version                # print the version (also: llmtop --version)
 ```
@@ -196,12 +196,13 @@ columns = 3              # target column count: the arrangement under
 [[hosts]]                # omit ALL [[hosts]] entries to default to local-only
 name  = "local"          # required on every host entry
 local = true
+model_executables = ["voice-server"] # optional: native servers that expose GET /v1/models
 gpus  = [1, 0]           # optional: show only these GPU indices, in this order
                          # (omit for all GPUs in device order)
 
   [[hosts.llm_endpoints]] # optional static additions for this (local) host
   url        = "http://127.0.0.1:8081"
-  kind       = "llama.cpp" # engine: "llama.cpp" (default), "vllm", "ninfer", "strata"
+  kind       = "llama.cpp" # engine: "llama.cpp" (default), "vllm", "ninfer", "strata", "audio.cpp", "openai"
   api_key    = "…"         # optional: sent as "Authorization: Bearer …"
   sleep_idle = true        # optional: this llama-server runs --sleep-idle-seconds
 
@@ -221,8 +222,7 @@ two. `llm_endpoints` lets you add LLM server URLs that process-scan discovery
 can't see (e.g. containerized servers whose cmdline isn't visible from `/proc`)
 — they only apply to `local` hosts, since they're read by whichever process runs
 the collector for that host. `kind` names the engine serving that URL so the
-right API is polled; it defaults to `llama.cpp`, so a vLLM, NInfer or Strata endpoint
-must say so. For a remote host, declare its `llm_endpoints` in the agent's own
+right API is polled; it defaults to `llama.cpp`, so set it explicitly for other engines. For a remote host, declare its `llm_endpoints` in the agent's own
 config on that machine instead. An entry's optional `api_key` is sent as
 `Authorization: Bearer <api_key>` on every request to that URL — for a
 `llama-server` or Strata server started with its own `--api-key` (the vLLM and NInfer adapters do
@@ -305,7 +305,7 @@ titles every host that way. Set both to `false` for screenshots.
   utilization and memory history charts. The `(llm …)` part of each caption is
   the share attributed to LLM processes.
 - A GPU process counts as **LLM** if it is (or descends from) a discovered
-  llama.cpp, vLLM, NInfer or Strata server, or its name contains `llama-server`, `vllm`,
+  inference server, or its name contains `llama-server`, `vllm`,
   `sglang`, `ollama`, or `ninfer`, or is exactly `strata` (case-insensitive).
   Everything else is graphics (compositor,
   X/Wayland) or other compute.
@@ -399,6 +399,23 @@ titles every host that way. Set both to `false` for screenshots.
   only the context length is missing. `--disable-log-stats` turns the Prometheus
   stats off, and the server then shows a `metrics disabled` hint.
 
+## audio.cpp and other model-list servers
+
+llmtop automatically recognizes `audiocpp_server`, including when ebook2audiobook
+launches it on a different loopback port for each run. It finds the TCP listener
+owned by the process and reads the advertised model IDs from `GET /v1/models`.
+The server panel shows these IDs and follows the process to its GPU. The model
+list describes available models and does not report generation throughput.
+
+For another native executable that serves the same OpenAI-style list
+(`{"data":[{"id":"…"}]}`), add its exact basename to `model_executables` on
+the local `[[hosts]]` entry. For remote monitoring, set this in the agent's
+config. Discovery requires a readable Linux process and socket descriptors,
+and one distinct TCP listening address in the collector's network namespace.
+If the process has multiple listeners, or runs in a separate container network,
+set a reachable URL in `[[hosts.llm_endpoints]]` with `kind = "openai"`
+(or `"audio.cpp"`). A static-only URL has no PID for GPU attribution.
+
 ## NInfer notes
 
 - **Discovery** is automatic: `llmtop` recognises `ninfer-serve …` processes and
@@ -456,7 +473,7 @@ Be aware of the defaults: `listen = ":9832"` binds **every interface**, and with
 no token configured the API is **unauthenticated** — anyone who can reach the
 port can read the host's hostname, driver version, GPU models and UUIDs, the PID
 and name of every process using a GPU, and the endpoints and model names of your
-llama.cpp, vLLM, NInfer and Strata servers. The agent prints a warning at startup in
+llama.cpp, vLLM, NInfer and other detected inference servers. The agent prints a warning at startup in
 that configuration.
 
 What to do about it: if only this machine needs the data, bind loopback

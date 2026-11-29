@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 const strataKind = "strata"
@@ -26,38 +26,15 @@ type Strata struct {
 
 func NewStrata() *Strata {
 	return &Strata{
-		Client: &http.Client{
-			Timeout: 500 * time.Millisecond,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-		Now: time.Now, rates: NewRateTracker(),
+		Client: metadataClient(),
+		Now:    time.Now, rates: NewRateTracker(),
 	}
 }
 
 func (a *Strata) Kind() string { return strataKind }
 
-func (a *Strata) Detect(cmdline []string) (string, bool) {
-	return StrataEndpointFromCmdline(cmdline)
-}
-
-func (a *Strata) get(ctx context.Context, url, apiKey string) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-	}
-	resp, err := a.Client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return resp.StatusCode, body, err
+func (a *Strata) Detect(info procs.ProcInfo) (string, bool) {
+	return StrataEndpointFromCmdline(info.Cmdline)
 }
 
 type strataHealth struct {
@@ -90,7 +67,7 @@ type strataMetrics struct {
 func (a *Strata) Fetch(ctx context.Context, endpoint string, hint FetchHint) model.LLMServer {
 	endpoint = normalizeEndpoint(endpoint)
 	s := model.LLMServer{Kind: strataKind, Endpoint: endpoint, Status: model.StatusUnreachable}
-	code, body, err := a.get(ctx, endpoint+"/health", hint.APIKey)
+	code, body, err := getJSON(a.Client, ctx, endpoint+"/health", hint.APIKey)
 	if err != nil || code != http.StatusOK {
 		if err == nil && code == http.StatusServiceUnavailable {
 			s.Status = model.StatusLoading
@@ -111,7 +88,7 @@ func (a *Strata) Fetch(ctx context.Context, endpoint string, hint FetchHint) mod
 	}
 	s.Status = model.StatusOK
 
-	code, body, err = a.get(ctx, endpoint+"/metrics", hint.APIKey)
+	code, body, err = getJSON(a.Client, ctx, endpoint+"/metrics", hint.APIKey)
 	switch {
 	case err != nil:
 		s.MetricsErr = "request failed"

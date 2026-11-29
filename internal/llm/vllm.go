@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
+	"github.com/mjacobs/llmtop/internal/procs"
 )
 
 const vllmKind = "vllm"
@@ -55,7 +56,8 @@ func NewVLLM() *VLLM {
 
 func (a *VLLM) Kind() string { return vllmKind }
 
-func (a *VLLM) Detect(cmdline []string) (string, bool) {
+func (a *VLLM) Detect(info procs.ProcInfo) (string, bool) {
+	cmdline := info.Cmdline
 	ep, ok := VLLMEndpointFromCmdline(cmdline)
 	if !ok {
 		return ep, ok

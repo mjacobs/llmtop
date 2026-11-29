@@ -160,7 +160,8 @@ func (failingVendor) Sample() ([]gpu.DeviceSample, []gpu.ProcSample, error) {
 type echoAdapter struct{ srv model.LLMServer }
 
 func (echoAdapter) Kind() string { return "fake" }
-func (echoAdapter) Detect(cmdline []string) (string, bool) {
+func (echoAdapter) Detect(info procs.ProcInfo) (string, bool) {
+	cmdline := info.Cmdline
 	if len(cmdline) == 2 && cmdline[0] == "fake-server" {
 		return "http://127.0.0.1:" + cmdline[1], true
 	}
@@ -261,7 +262,8 @@ type hintAdapter struct {
 }
 
 func (h *hintAdapter) Kind() string { return "fake" }
-func (h *hintAdapter) Detect(cmdline []string) (string, bool) {
+func (h *hintAdapter) Detect(info procs.ProcInfo) (string, bool) {
+	cmdline := info.Cmdline
 	if len(cmdline) == 2 && cmdline[0] == "fake-server" {
 		return "http://127.0.0.1:" + cmdline[1], true
 	}

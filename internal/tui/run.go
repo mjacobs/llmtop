@@ -143,7 +143,7 @@ func startSources(ctx context.Context, cfg config.Config, connects []string, dem
 // (rendered in the host strip) while processes and LLM servers are
 // still reported — the same degraded mode `llmtop agent` runs in.
 func startLocalHost(ctx context.Context, h config.HostConfig, updates chan<- client.Update, interval time.Duration, version string) {
-	col := collector.New(h.Name, gpu.NewNVML(), procs.NewProcFS(), llm.Adapters(), endpoints(h), version)
+	col := collector.New(h.Name, gpu.NewNVML(), procs.NewProcFS(), llm.Adapters(h.ModelExecutables...), endpoints(h), version)
 	_ = col.Init() // a failed GPU init is reported per tick via Snapshot.Errors
 	client.StartLocal(ctx, h.Name, col, interval, updates)
 }
