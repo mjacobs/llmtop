@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"maps"
 	"sort"
 	"strings"
 
@@ -39,11 +40,11 @@ type StaticEndpoint struct {
 
 // Discover merges process-scan detections with static config endpoints. A
 // static entry whose URL matches a process-scan hit does not add a second
-// server — it only contributes its APIKey when the scanned entry has none,
-// since cmdline scanning has no way to see a --api-key flag's value. Its
-// SleepIdle is not carried over: the scanned server's own cmdline decides.
+// server. It supplies credentials and selects the adapter when discovery
+// identified only a generic model-list listener.
 func Discover(table map[int32]procs.ProcInfo, adapters []Adapter, static []StaticEndpoint) []Discovered {
-	byEP := map[string]Discovered{}
+	configured := configuredEndpoints(static, adapters)
+	byEP := maps.Clone(configured)
 	for _, info := range table {
 		for _, a := range adapters {
 			if ep, ok := a.Detect(info); ok {
@@ -51,24 +52,20 @@ func Discover(table map[int32]procs.ProcInfo, adapters []Adapter, static []Stati
 				// Keep the entry with a real PID; on a scan-vs-scan
 				// collision, deterministically keep the smaller PID.
 				if prev, dup := byEP[ep]; !dup || prev.PID == 0 || (info.PID != 0 && info.PID < prev.PID) {
-					byEP[ep] = Discovered{Endpoint: ep, PID: info.PID, Adapter: a}
+					d := configured[ep]
+					if _, generic := a.(*modelList); !generic || d.Adapter == nil {
+						d.Adapter = a
+					} else if llama, ok := d.Adapter.(*LlamaCpp); ok {
+						// The renamed process bypassed LlamaCpp.Detect.
+						llama.setSleepIdle(ep, d.SleepIdle || sleepIdleFromCmdline(info.Cmdline))
+					}
+					d.Endpoint = ep
+					d.PID = info.PID
+					d.SleepIdle = false // already handled by process discovery
+					byEP[ep] = d
 				}
 				break
 			}
-		}
-	}
-	// A static endpoint is useless without an adapter to fetch it.
-	for _, se := range static {
-		ep := normalizeEndpoint(se.URL)
-		if prev, dup := byEP[ep]; dup {
-			if prev.APIKey == "" && se.APIKey != "" {
-				prev.APIKey = se.APIKey
-				byEP[ep] = prev
-			}
-			continue
-		}
-		if a := adapterForKind(adapters, se.Kind); a != nil {
-			byEP[ep] = Discovered{Endpoint: ep, Adapter: a, APIKey: se.APIKey, SleepIdle: se.SleepIdle}
 		}
 	}
 	out := make([]Discovered, 0, len(byEP))
@@ -76,6 +73,23 @@ func Discover(table map[int32]procs.ProcInfo, adapters []Adapter, static []Stati
 		out = append(out, d)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Endpoint < out[j].Endpoint })
+	return out
+}
+
+// Keep the first configured adapter and the first nonempty key for each URL.
+func configuredEndpoints(static []StaticEndpoint, adapters []Adapter) map[string]Discovered {
+	out := make(map[string]Discovered, len(static))
+	for _, se := range static {
+		ep := normalizeEndpoint(se.URL)
+		if d, ok := out[ep]; ok {
+			if d.APIKey == "" && se.APIKey != "" {
+				d.APIKey = se.APIKey
+				out[ep] = d
+			}
+		} else if a := adapterForKind(adapters, se.Kind); a != nil {
+			out[ep] = Discovered{Endpoint: ep, Adapter: a, APIKey: se.APIKey, SleepIdle: se.SleepIdle}
+		}
+	}
 	return out
 }
 

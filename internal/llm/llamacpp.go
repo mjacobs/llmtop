@@ -73,8 +73,11 @@ func (a *LlamaCpp) Detect(info procs.ProcInfo) (string, bool) {
 	if !ok {
 		return ep, ok
 	}
-	sleepIdle := sleepIdleFromCmdline(cmdline)
-	nep := normalizeEndpoint(ep)
+	a.setSleepIdle(normalizeEndpoint(ep), sleepIdleFromCmdline(cmdline))
+	return ep, true
+}
+
+func (a *LlamaCpp) setSleepIdle(nep string, sleepIdle bool) {
 	st := a.stateFor(nep)
 	reset := false
 	a.mu.Lock()
@@ -95,7 +98,6 @@ func (a *LlamaCpp) Detect(info procs.ProcInfo) (string, bool) {
 		// The rate anchors belong to the replaced process too.
 		a.rates.Reset(nep)
 	}
-	return ep, ok
 }
 
 func (a *LlamaCpp) stateFor(endpoint string) *epState {

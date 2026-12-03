@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -54,14 +52,7 @@ func newModelList(kind string, executables []string) *modelList {
 func (a *modelList) Kind() string { return a.kind }
 
 func (a *modelList) Detect(info procs.ProcInfo) (string, bool) {
-	if len(info.Cmdline) == 0 {
-		return "", false
-	}
-	name := filepath.Base(info.Cmdline[0])
-	if !slices.Contains(a.executables, name) {
-		return "", false
-	}
-	return procs.ListenerEndpoint(info.PID, name)
+	return procs.ListenerEndpoint(info, a.executables)
 }
 
 func (a *modelList) Fetch(ctx context.Context, endpoint string, hint FetchHint) model.LLMServer {
