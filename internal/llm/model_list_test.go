@@ -151,8 +151,21 @@ func TestModelListenerLaunchedViaSymlink(t *testing.T) {
 	if err := os.Symlink(exe, alias); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), alias, "-test.run=^TestSymlinkFixtureProcess$")
-	cmd.Env = append(os.Environ(), "LLMTOP_SYMLINK_FIXTURE=1")
+	for _, tc := range []struct{ name, launch string }{
+		{"absolute", alias}, {"relative", "./voice-server"}, {"private PATH", "voice-server"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkSymlinkLaunch(t, exe, alias, tc.launch)
+		})
+	}
+}
+
+func checkSymlinkLaunch(t *testing.T, exe, alias, launch string) {
+	t.Helper()
+	t.Setenv("PATH", "/usr/bin")
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `exec "$1" -test.run=^TestSymlinkFixtureProcess$`, "sh", launch)
+	cmd.Dir = filepath.Dir(alias)
+	cmd.Env = []string{"LLMTOP_SYMLINK_FIXTURE=1", "PATH=" + filepath.Dir(alias)}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +188,15 @@ func TestModelListenerLaunchedViaSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := int32(cmd.Process.Pid)
-	table := map[int32]procs.ProcInfo{pid: {PID: pid, Cmdline: cmd.Args}}
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
+	if argv[0] != launch {
+		t.Fatalf("fixture launched as %q, want %q", argv[0], launch)
+	}
+	table := map[int32]procs.ProcInfo{pid: {PID: pid, Cmdline: argv}}
 	for _, names := range [][]string{{filepath.Base(alias)}, {filepath.Base(exe)}, {filepath.Base(alias), filepath.Base(exe)}} {
 		t.Run(strings.Join(names, "+"), func(t *testing.T) {
 			got := Discover(table, Adapters(names...), nil)
@@ -188,13 +209,11 @@ func TestModelListenerLaunchedViaSymlink(t *testing.T) {
 			}
 		})
 	}
-	// The same launch name through PATH also needs a verified file, and a
-	// replaced alias must never match its old process just by argv[0].
-	t.Setenv("PATH", filepath.Dir(alias))
-	table[pid] = procs.ProcInfo{PID: pid, Cmdline: []string{filepath.Base(alias)}}
-	if got := Discover(table, Adapters(filepath.Base(alias)), nil); len(got) != 1 || got[0].PID != pid {
-		t.Fatalf("PATH alias missing: %+v", got)
+	if launch != "voice-server" {
+		return
 	}
+	// The process is still running. Replacing its alias must invalidate
+	// the match even though its bare argv[0] and PATH have not changed.
 	if err := os.Remove(alias); err != nil {
 		t.Fatal(err)
 	}

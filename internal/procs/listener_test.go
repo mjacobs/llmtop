@@ -76,3 +76,29 @@ func TestScopedIPv6Listener(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessSearchPath(t *testing.T) {
+	dir := t.TempDir()
+	if _, ok := processSearchPath(dir); ok {
+		t.Fatal("missing environment supplied a search path")
+	}
+	for _, tc := range []struct {
+		name, env, want string
+		ok              bool
+	}{
+		{"absent", "NOT_PATH=/alpha\x00", "", false},
+		{"empty", "PATH=\x00", "", true},
+		{"after long entry", "NOTE=" + strings.Repeat("x", 9000) + "PATH=ignored\x00PATH=/alpha::../bravo\x00MORE=ignored\x00", "/alpha::../bravo", true},
+		{"unterminated", "PATH=/alpha", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(dir, "environ"), []byte(tc.env), 0600); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := processSearchPath(dir)
+			if ok != tc.ok || (ok && got != tc.want) {
+				t.Fatalf("PATH = %q, %v; want %q, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}

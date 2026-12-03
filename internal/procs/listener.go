@@ -4,10 +4,10 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/hex"
+	"io"
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -141,25 +141,67 @@ func matchesExecutable(dir, argv0 string, names []string) bool {
 	if !slices.Contains(names, filepath.Base(argv0)) {
 		return false
 	}
-	if !strings.ContainsRune(argv0, filepath.Separator) {
-		// Shells commonly leave a bare argv[0]. The collector's PATH can
-		// supply a candidate, but file identity still has to match.
-		argv0, err = exec.LookPath(argv0)
-		if err != nil {
-			return false
+	running, err := os.Stat(exe)
+	if err != nil {
+		return false
+	}
+	if strings.ContainsRune(argv0, filepath.Separator) {
+		alias, err := os.Stat(processPath(dir, argv0))
+		return err == nil && os.SameFile(running, alias)
+	}
+	// The shell passed a bare name. Search using the target's initial PATH
+	// and filesystem view. A PATH entry supplies a candidate, not identity.
+	path, ok := processSearchPath(dir)
+	if !ok {
+		return false
+	}
+	for entry := range strings.SplitSeq(path, ":") {
+		if entry == "" {
+			entry = "." // an empty PATH component denotes the working directory
+		}
+		alias, err := os.Stat(processPath(dir, entry+"/"+argv0))
+		if err == nil && alias.Mode().IsRegular() && alias.Mode().Perm()&0111 != 0 {
+			return os.SameFile(running, alias)
 		}
 	}
+	return false
+}
+
+func processPath(dir, name string) string {
 	base := "cwd"
-	if filepath.IsAbs(argv0) {
+	if filepath.IsAbs(name) {
 		base = "root"
 	}
 	// Keep the original path components: resolving a symlink followed
 	// by ".." is different from cleaning the path before the stat.
-	path := filepath.Join(dir, base) + string(filepath.Separator) + argv0
-	alias, err := os.Stat(path)
+	return filepath.Join(dir, base) + string(filepath.Separator) + name
+}
+
+// processSearchPath extracts only PATH from the NUL-separated exec environment.
+// Discard other entries in fixed-size fragments. Missing or unreadable evidence
+// leaves a bare alias unresolved.
+func processSearchPath(dir string) (string, bool) {
+	f, err := os.Open(filepath.Join(dir, "environ"))
 	if err != nil {
-		return false
+		return "", false
 	}
-	running, err := os.Stat(exe)
-	return err == nil && os.SameFile(running, alias)
+	defer func() { _ = f.Close() }()
+	// Bound reads even if the process has relocated its environment since exec.
+	r := bufio.NewReader(io.LimitReader(f, 8<<20))
+	const prefix = "PATH="
+	for {
+		head, _ := r.Peek(len(prefix))
+		if string(head) == prefix {
+			_, _ = r.Discard(len(prefix))
+			value, err := r.ReadString(0)
+			return strings.TrimSuffix(value, "\x00"), err == nil
+		}
+		_, err := r.ReadSlice(0)
+		for err == bufio.ErrBufferFull {
+			_, err = r.ReadSlice(0)
+		}
+		if err != nil {
+			return "", false
+		}
+	}
 }
