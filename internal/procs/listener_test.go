@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -98,6 +100,47 @@ func TestProcessSearchPath(t *testing.T) {
 			got, ok := processSearchPath(dir)
 			if ok != tc.ok || (ok && got != tc.want) {
 				t.Fatalf("PATH = %q, %v; want %q, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func TestExcludedByExecuteBits(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	owner := strconv.Itoa(os.Getuid())
+	other := strconv.Itoa(os.Getuid() + 1)
+	for _, tc := range []struct {
+		name, uid, effective, caps string
+		mode                       os.FileMode
+		excluded                   bool
+	}{
+		{"owner denied despite other execute", owner, owner, "0", 0601, true},
+		{"owner allowed", owner, owner, "0", 0700, false},
+		{"nonowner denied by group and other", other, other, "0", 0700, true},
+		{"possible group or ACL grant", other, other, "0", 0610, false},
+		{"possible other grant", other, other, "0", 0601, false},
+		{"changed credentials", owner, other, "0", 0601, false},
+		{"effective capability", owner, owner, "2", 0601, false},
+		{"missing capability evidence", owner, owner, "", 0601, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.Chmod(path, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			status := fmt.Sprintf("Uid:\t%s\t%s\t%s\t%s\nCapEff:\t%s\n", tc.uid, tc.effective, tc.effective, tc.effective, tc.caps)
+			if err := os.WriteFile(filepath.Join(dir, "status"), []byte(status), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := excludedByExecuteBits(dir, file); got != tc.excluded {
+				t.Errorf("excluded = %t, want %t", got, tc.excluded)
 			}
 		})
 	}

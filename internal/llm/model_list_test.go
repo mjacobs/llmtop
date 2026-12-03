@@ -147,25 +147,47 @@ func TestModelListenerLaunchedViaSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	alias := filepath.Join(t.TempDir(), "voice-server")
-	if err := os.Symlink(exe, alias); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ name, launch string }{
-		{"absolute", alias}, {"relative", "./voice-server"}, {"private PATH", "voice-server"},
+	for _, tc := range []struct {
+		name, launch string
+		earlier      os.FileMode
+	}{
+		{"absolute", "", 0}, {"relative", "./voice-server", 0}, {"private PATH", "voice-server", 0},
+		{"no execute bits", "voice-server", 0600}, {"owner cannot execute", "voice-server", 0601},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkSymlinkLaunch(t, exe, alias, tc.launch)
+			checkSymlinkLaunch(t, exe, tc.launch, tc.earlier)
 		})
 	}
 }
 
-func checkSymlinkLaunch(t *testing.T, exe, alias, launch string) {
+func checkSymlinkLaunch(t *testing.T, exe, launch string, earlier os.FileMode) {
 	t.Helper()
+	alias := filepath.Join(t.TempDir(), "voice-server")
+	if err := os.Symlink(exe, alias); err != nil {
+		t.Fatal(err)
+	}
+	if launch == "" {
+		launch = alias
+	}
+	path := filepath.Dir(alias)
+	var first string
+	if earlier != 0 {
+		first = filepath.Join(t.TempDir(), "voice-server")
+		if err := os.WriteFile(first, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(first, earlier); err != nil {
+			t.Fatal(err)
+		}
+		path = filepath.Dir(first) + ":" + path
+		if _, err := exec.LookPath(first); err == nil {
+			t.Skip("fixture user can execute the earlier file")
+		}
+	}
 	t.Setenv("PATH", "/usr/bin")
 	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `exec "$1" -test.run=^TestSymlinkFixtureProcess$`, "sh", launch)
 	cmd.Dir = filepath.Dir(alias)
-	cmd.Env = []string{"LLMTOP_SYMLINK_FIXTURE=1", "PATH=" + filepath.Dir(alias)}
+	cmd.Env = []string{"LLMTOP_SYMLINK_FIXTURE=1", "PATH=" + path}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -211,6 +233,19 @@ func checkSymlinkLaunch(t *testing.T, exe, alias, launch string) {
 	}
 	if launch != "voice-server" {
 		return
+	}
+	// A different executable now shadows the genuine alias. The later
+	// matching inode alone must not authorize this bare name.
+	if first != "" {
+		if err := os.Chmod(first, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := Discover(table, Adapters(filepath.Base(alias)), nil); len(got) != 0 {
+			t.Errorf("earlier executable ignored: %+v", got)
+		}
+		if err := os.Chmod(first, earlier); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// The process is still running. Replacing its alias must invalidate
 	// the match even though its bare argv[0] and PATH have not changed.

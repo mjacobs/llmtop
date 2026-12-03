@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // ListenerEndpoint returns the single TCP listener owned by a configured executable.
@@ -160,11 +162,74 @@ func matchesExecutable(dir, argv0 string, names []string) bool {
 			entry = "." // an empty PATH component denotes the working directory
 		}
 		alias, err := os.Stat(processPath(dir, entry+"/"+argv0))
-		if err == nil && alias.Mode().IsRegular() && alias.Mode().Perm()&0111 != 0 {
-			return os.SameFile(running, alias)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return false // we cannot exclude an earlier executable
+		}
+		if !alias.Mode().IsRegular() || alias.Mode().Perm()&0111 == 0 {
+			continue
+		}
+		if os.SameFile(running, alias) {
+			return true
+		}
+		if !excludedByExecuteBits(dir, alias) {
+			return false
 		}
 	}
 	return false
+}
+
+// A different earlier file can shadow the alias. Skip it only for an
+// unprivileged process when the applicable mode bits rule out execution.
+// The owner class is conclusive. For a nonowner, leave any potential group,
+// ACL or other grant unresolved instead of modeling the target's permissions.
+func excludedByExecuteBits(dir string, file os.FileInfo) bool {
+	stat, ok := file.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	status, err := os.Open(filepath.Join(dir, "status"))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = status.Close() }()
+	// Linux can report its overflow UID for different unmapped IDs.
+	// Equality or inequality involving that value cannot select a class.
+	overflow, err := os.ReadFile("/proc/sys/kernel/overflowuid")
+	if err != nil {
+		return false
+	}
+	overflowUID := strings.TrimSpace(string(overflow))
+	owner := strconv.FormatUint(uint64(stat.Uid), 10)
+	if owner == overflowUID {
+		return false
+	}
+	mode := file.Mode().Perm()
+	var denied, unprivileged bool
+	scan := bufio.NewScanner(status)
+	for scan.Scan() {
+		line := scan.Text()
+		switch {
+		case strings.HasPrefix(line, "Uid:"):
+			ids := strings.Fields(line)
+			// Limit this inference to an ordinary, unchanged UID across
+			// real, effective, saved and filesystem credentials.
+			if len(ids) != 5 || ids[4] == overflowUID || ids[1] != ids[2] || ids[2] != ids[3] || ids[3] != ids[4] {
+				return false
+			}
+			if ids[4] == owner {
+				denied = mode&0100 == 0
+			} else {
+				denied = mode&0011 == 0
+			}
+		case strings.HasPrefix(line, "CapEff:"):
+			caps, err := strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(line, "CapEff:")), 16, 64)
+			unprivileged = err == nil && caps == 0
+		}
+	}
+	return scan.Err() == nil && unprivileged && denied
 }
 
 func processPath(dir, name string) string {
