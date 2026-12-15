@@ -6,20 +6,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
 	"github.com/mjacobs/llmtop/internal/procs"
 )
-
-func metadataClient() *http.Client {
-	return &http.Client{
-		Timeout: 500 * time.Millisecond,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-}
 
 func getJSON(client *http.Client, ctx context.Context, url, apiKey string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -46,7 +36,7 @@ type modelList struct {
 }
 
 func newModelList(kind string, executables []string) *modelList {
-	return &modelList{kind: kind, executables: executables, client: metadataClient()}
+	return &modelList{kind: kind, executables: executables, client: newServerClient()}
 }
 
 func (a *modelList) Kind() string { return a.kind }

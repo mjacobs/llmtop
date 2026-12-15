@@ -230,6 +230,14 @@ not send it). If the URL also matches a process-scan discovery (same host and
 port), the key still applies: only the URL needs to be listed once, purely to
 carry the key.
 
+`llmtop` connects directly to a model server on its own machine, whatever the
+engine, so a proxy set in `HTTP_PROXY` never sees the request or its `api_key`.
+This covers every server found by process scan, and any `llm_endpoints` URL whose
+host is `localhost`, a wildcard or loopback address, or an IP address assigned to
+this machine. Every other URL follows `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`:
+a hostname (even one that resolves to this machine), a container's own IP address,
+or another machine on the LAN. List those in `NO_PROXY` to reach them directly.
+
 `[layout]` states how you would like the GPU panels arranged; the solver treats
 it as a preference, never a mandate:
 

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"sync"
-	"time"
 
 	"github.com/mjacobs/llmtop/internal/model"
 	"github.com/mjacobs/llmtop/internal/procs"
@@ -39,13 +38,8 @@ type ninferMeta struct {
 
 func NewNInfer() *NInfer {
 	return &NInfer{
-		Client: &http.Client{
-			Timeout: 500 * time.Millisecond,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-		meta: map[string]ninferMeta{},
+		Client: newServerClient(),
+		meta:   map[string]ninferMeta{},
 	}
 }
 

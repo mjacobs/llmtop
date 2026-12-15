@@ -26,7 +26,7 @@ type Strata struct {
 
 func NewStrata() *Strata {
 	return &Strata{
-		Client: metadataClient(),
+		Client: newServerClient(),
 		Now:    time.Now, rates: NewRateTracker(),
 	}
 }

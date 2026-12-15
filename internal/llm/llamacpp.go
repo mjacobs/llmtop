@@ -51,17 +51,10 @@ type epState struct {
 
 func NewLlamaCpp() *LlamaCpp {
 	return &LlamaCpp{
-		// No redirects: the endpoints come from process discovery, and a
-		// redirect would let a server we probe send us somewhere else.
-		Client: &http.Client{
-			Timeout: 500 * time.Millisecond,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-		Now:   time.Now,
-		rates: NewRateTracker(),
-		state: map[string]*epState{},
+		Client: newServerClient(),
+		Now:    time.Now,
+		rates:  NewRateTracker(),
+		state:  map[string]*epState{},
 	}
 }
 

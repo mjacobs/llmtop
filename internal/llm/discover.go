@@ -1,10 +1,12 @@
 package llm
 
 import (
+	"context"
 	"maps"
 	"sort"
 	"strings"
 
+	"github.com/mjacobs/llmtop/internal/model"
 	"github.com/mjacobs/llmtop/internal/procs"
 )
 
@@ -20,6 +22,14 @@ type Discovered struct {
 	// how the sleep-idle gate gets armed for them. Always false for
 	// process-discovered entries (the adapter arms itself from the cmdline).
 	SleepIdle bool
+}
+
+// Fetch polls the server through its adapter. gpuActive is FetchHint.GPUActive.
+func (d Discovered) Fetch(ctx context.Context, gpuActive bool) model.LLMServer {
+	if d.PID != 0 {
+		ctx = withScannedServer(ctx)
+	}
+	return d.Adapter.Fetch(ctx, d.Endpoint, FetchHint{GPUActive: gpuActive, APIKey: d.APIKey, SleepIdle: d.SleepIdle})
 }
 
 // StaticEndpoint is an LLM server declared in config because the process

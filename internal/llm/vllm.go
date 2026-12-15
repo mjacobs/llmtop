@@ -42,15 +42,10 @@ type vllmMeta struct {
 
 func NewVLLM() *VLLM {
 	return &VLLM{
-		Client: &http.Client{
-			Timeout: 500 * time.Millisecond,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
-		Now:   time.Now,
-		rates: NewRateTracker(),
-		meta:  map[string]vllmMeta{},
+		Client: newServerClient(),
+		Now:    time.Now,
+		rates:  NewRateTracker(),
+		meta:   map[string]vllmMeta{},
 	}
 }
 
