@@ -26,9 +26,6 @@ type Discovered struct {
 
 // Fetch polls the server through its adapter. gpuActive is FetchHint.GPUActive.
 func (d Discovered) Fetch(ctx context.Context, gpuActive bool) model.LLMServer {
-	if d.PID != 0 {
-		ctx = withScannedServer(ctx)
-	}
 	return d.Adapter.Fetch(ctx, d.Endpoint, FetchHint{GPUActive: gpuActive, APIKey: d.APIKey, SleepIdle: d.SleepIdle})
 }
 

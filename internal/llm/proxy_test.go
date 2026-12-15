@@ -175,25 +175,42 @@ func testLocalServerBypassesProxy(t *testing.T) {
 		})
 	}
 
-	// A process found on this machine is local even when the interface list
-	// does not show its address, as after a lease change under a live listener.
-	t.Run("scanned process", func(t *testing.T) {
-		table := map[int32]procs.ProcInfo{7: {PID: 7, Cmdline: []string{"/opt/llama-server", "--host", "192.0.2.5", "--port", "8081"}}}
-		got := Discover(table, Adapters(), []StaticEndpoint{{URL: "http://" + ownAddr, APIKey: proxyKey}})
-		if len(got) != 1 || got[0].PID != 7 || got[0].APIKey != proxyKey {
-			t.Fatalf("discovered %+v", got)
-		}
-		isLocalIP = func(net.IP) bool { return false }
-		defer func() { isLocalIP = owned }()
-		s := got[0].Fetch(t.Context(), false)
-		if seen := proxied(); seen != "" {
-			t.Errorf("proxy received %q", seen)
-		}
-		if s.Status != model.StatusOK {
-			t.Errorf("status = %s, want ok", s.Status)
+	// A listener outlives the removal of the address it was bound to, and the
+	// address may then belong to another machine. Finding the process says
+	// nothing about where a request to that address goes.
+	t.Run("scanned listener", func(t *testing.T) {
+		adapters := []Adapter{boundListener{newModelList("openai", nil)}}
+		table := map[int32]procs.ProcInfo{7: {PID: 7}}
+		static := []StaticEndpoint{{URL: "http://" + ownAddr, Kind: "openai", APIKey: proxyKey}}
+		for _, tc := range []struct {
+			name  string
+			local func(net.IP) bool
+			want  string
+		}{
+			{"address present", owned, ""},
+			{"address moved away", func(net.IP) bool { return false }, ownAddr + " Bearer " + proxyKey},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				isLocalIP = tc.local
+				defer func() { isLocalIP = owned }()
+				got := Discover(table, adapters, static)
+				if len(got) != 1 || got[0].PID != 7 || got[0].APIKey != proxyKey {
+					t.Fatalf("discovered %+v", got)
+				}
+				got[0].Fetch(t.Context(), false)
+				if seen := proxied(); seen != tc.want {
+					t.Errorf("proxy received %q, want %q", seen, tc.want)
+				}
+			})
 		}
 	})
 }
+
+// boundListener reports a listener on ownAddr whether or not the machine still
+// has that address, as the socket table does.
+type boundListener struct{ *modelList }
+
+func (boundListener) Detect(procs.ProcInfo) (string, bool) { return "http://" + ownAddr, true }
 
 // Loopback is the one interface every test host has, so it stands in for the
 // link: the lookup does not depend on the kind of address.

@@ -232,13 +232,17 @@ carry the key.
 
 `llmtop` connects directly to a model server on its own machine, whatever the
 engine, so a proxy set in `HTTP_PROXY` never sees the request or its `api_key`.
-This covers every server found by process scan, and any `llm_endpoints` URL whose
-host is `localhost`, a wildcard or loopback address, or an IP address assigned to
-this machine. Every other URL follows `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`:
-a hostname (even one that resolves to this machine), a container's own IP address,
-or another machine on the LAN. List those in `NO_PROXY` to reach them directly. An
-IPv6 link-local address needs a zone (`http://[fe80::5%25eth0]:8081`) and counts as
-this machine's only if that interface has it.
+The host in the server's URL decides this on every poll, for scanned servers and
+`llm_endpoints` alike. It must be `localhost`, a wildcard or loopback address, or
+an IP address that `llmtop` finds on one of this machine's interfaces. An IPv6
+link-local address also needs the zone of the interface that has it
+(`http://[fe80::5%25eth0]:8081`).
+
+Every other URL follows `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`: a hostname
+(even one that resolves to this machine), a container's own IP address, or another
+machine on the LAN. So does a server whose address has been removed from this
+machine, even if its process is still listening, because the address may now
+belong to another machine. List a URL's host in `NO_PROXY` to reach it directly.
 
 `[layout]` states how you would like the GPU panels arranged; the solver treats
 it as a preference, never a mandate:
