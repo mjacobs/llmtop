@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -112,10 +113,11 @@ func testLocalServerBypassesProxy(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
 
-	prev := isLocalIP
-	defer func() { isLocalIP = prev }()
+	prev, prevZone := isLocalIP, isZoneIP
+	defer func() { isLocalIP, isZoneIP = prev, prevZone }()
 	owned := func(ip net.IP) bool { return ip.Equal(net.ParseIP("192.0.2.5")) || ip.Equal(net.ParseIP("fe80::5")) }
 	isLocalIP = owned
+	isZoneIP = func(ip net.IP, zone string) bool { return zone == "alpha" && owned(ip) }
 
 	for _, kind := range Kinds() {
 		t.Run("own address "+kind, func(t *testing.T) {
@@ -153,6 +155,10 @@ func testLocalServerBypassesProxy(t *testing.T) {
 		{"[::]", true},
 		{"[::ffff:192.0.2.5]", true},
 		{"[fe80::5%25alpha]", true},
+		// 192.0.2.5 and fe80::5 are on alpha. The same link-local address on
+		// another link, or with no link named, is a different machine's.
+		{"[fe80::5%25bravo]", false},
+		{"[fe80::5]", false},
 		{"[fe80::9%25alpha]", false},
 		{"alpha.example.com", false},
 		{"192.0.2.5.example.com", false},
@@ -187,4 +193,36 @@ func testLocalServerBypassesProxy(t *testing.T) {
 			t.Errorf("status = %s, want ok", s.Status)
 		}
 	})
+}
+
+// Loopback is the one interface every test host has, so it stands in for the
+// link: the lookup does not depend on the kind of address.
+func TestIsZoneIP(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(ifaces, func(i net.Interface) bool { return i.Flags&net.FlagLoopback != 0 })
+	if i < 0 {
+		t.Fatal("no loopback interface")
+	}
+	lo := ifaces[i]
+	own, other := net.ParseIP("127.0.0.1"), net.ParseIP("192.0.2.9")
+	for _, tc := range []struct {
+		ip   net.IP
+		zone string
+		want bool
+	}{
+		{own, lo.Name, true},
+		{own, strconv.Itoa(lo.Index), true},
+		{other, lo.Name, false},
+		{own, "", false},
+		{own, "no-such-link", false},
+		{own, "0", false},
+		{own, "+" + strconv.Itoa(lo.Index), false},
+	} {
+		if got := isZoneIP(tc.ip, tc.zone); got != tc.want {
+			t.Errorf("isZoneIP(%s, %q) = %v, want %v", tc.ip, tc.zone, got, tc.want)
+		}
+	}
 }

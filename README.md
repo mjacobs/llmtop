@@ -236,7 +236,9 @@ This covers every server found by process scan, and any `llm_endpoints` URL whos
 host is `localhost`, a wildcard or loopback address, or an IP address assigned to
 this machine. Every other URL follows `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`:
 a hostname (even one that resolves to this machine), a container's own IP address,
-or another machine on the LAN. List those in `NO_PROXY` to reach them directly.
+or another machine on the LAN. List those in `NO_PROXY` to reach them directly. An
+IPv6 link-local address needs a zone (`http://[fe80::5%25eth0]:8081`) and counts as
+this machine's only if that interface has it.
 
 `[layout]` states how you would like the GPU panels arranged; the solver treats
 it as a preference, never a mandate:

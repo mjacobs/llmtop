@@ -275,9 +275,10 @@ func httpBindEndpoint(host, port string) (string, bool) {
 // interfaces. A variable so tests can substitute a fixed answer.
 var isLocalIP = func(ip net.IP) bool {
 	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
+	return err == nil && containsIP(addrs, ip)
+}
+
+func containsIP(addrs []net.Addr, ip net.IP) bool {
 	for _, a := range addrs {
 		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.Equal(ip) {
 			return true
